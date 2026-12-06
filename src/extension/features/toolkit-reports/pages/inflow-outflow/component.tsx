@@ -5,7 +5,13 @@ import { localizedMonthAndYear, sortByDate } from 'toolkit/extension/utils/date'
 import { l10n } from 'toolkit/extension/utils/toolkit';
 import { Legend } from './components/legend';
 import { ReportContextType } from '../../common/components/report-context';
-import { DateWithoutTime } from 'toolkit/types/ynab/window/ynab-utilities';
+import {
+  aggregateMonthlyFlows,
+  buildMonthRange,
+  calculateNets,
+  calculateSavingsRates,
+  fillMissingMonths,
+} from './utils';
 
 type InflowOutflowState = {
   chart?: Highcharts.Chart;
@@ -166,96 +172,28 @@ export class InflowOutflowComponent extends React.Component<
       return;
     }
 
-    let accountInflows = new Map();
-    let accountOutflows = new Map();
-    const allReportData: Pick<InflowOutflowState['reportData'], 'inflows' | 'outflows' | 'labels'> =
-      {
-        inflows: [],
-        outflows: [],
-        labels: [],
-      };
     const transactions = this.props.filteredTransactions.slice().sort(sortByDate);
-
-    let lastMonth: DateWithoutTime | null = null;
-    function pushCurrentAccountData() {
-      let inflows = 0;
-      let outflows = 0;
-      accountInflows.forEach((total) => {
-        inflows += total;
-      });
-      accountOutflows.forEach((total) => {
-        outflows += total;
-      });
-
-      allReportData.inflows.push(inflows);
-      allReportData.outflows.push(outflows);
-      allReportData.labels.push(localizedMonthAndYear(lastMonth));
-
-      accountInflows = new Map();
-      accountOutflows = new Map();
-    }
-
-    transactions.forEach((transaction) => {
-      const transactionMonth = transaction.date.clone().startOfMonth();
-      if (lastMonth === null) {
-        lastMonth = transactionMonth;
-      }
-
-      // we're on a new month
-      if (transactionMonth.toISOString() !== lastMonth.toISOString()) {
-        pushCurrentAccountData();
-        lastMonth = transactionMonth;
-      }
-
-      const transactionAccountId = transaction.accountId;
-
-      if (transaction.isOnBudgetTransfer) {
-        return;
-      }
-
-      const transactionAmount = transaction.amount;
-      let prevInflow = accountInflows.has(transactionAccountId)
-        ? accountInflows.get(transactionAccountId)
-        : 0;
-      let prevOutflow = accountOutflows.has(transactionAccountId)
-        ? accountOutflows.get(transactionAccountId)
-        : 0;
-      if (transactionAmount > 0) {
-        accountInflows.set(transactionAccountId, prevInflow + transactionAmount);
-      } else {
-        accountOutflows.set(transactionAccountId, prevOutflow + transactionAmount);
-      }
-    });
-
-    if (
-      lastMonth &&
-      allReportData.labels[allReportData.labels.length - 1] !== localizedMonthAndYear(lastMonth)
-    ) {
-      pushCurrentAccountData();
-    }
-
-    // make sure we have a label for any months which have empty data
     const { fromDate, toDate } = this.props.filters.dateFilter;
-    if (transactions.length) {
-      let currentIndex = 0;
-      const transactionMonth = transactions[0].date.clone().startOfMonth();
-      const lastFilterMonth = toDate.clone().addMonths(1).startOfMonth();
-      while (transactionMonth.isBefore(lastFilterMonth)) {
-        if (!allReportData.labels.includes(localizedMonthAndYear(transactionMonth))) {
-          const { inflows, outflows, labels } = allReportData;
-          labels.splice(currentIndex, 0, localizedMonthAndYear(transactionMonth));
-          inflows.splice(currentIndex, 0, inflows[currentIndex - 1] || 0);
-          outflows.splice(currentIndex, 0, outflows[currentIndex - 1] || 0);
-        }
 
-        currentIndex++;
-        transactionMonth.addMonths(1);
+    // Every month the report can show: from the first transaction's month through the end
+    // of the date filter, so months with no activity still get a slot.
+    const monthDates = [];
+    if (transactions.length) {
+      const cursor = transactions[0].date.clone().startOfMonth();
+      const lastFilterMonth = toDate.clone().addMonths(1).startOfMonth();
+      while (cursor.isBefore(lastFilterMonth)) {
+        monthDates.push(cursor.clone());
+        cursor.addMonths(1);
       }
     }
 
-    // Net Worth is calculated from the start of time so we need to handle "filters" here
-    // rather than using `filteredTransactions` from context.
-    const { labels, inflows, outflows } = allReportData;
+    const flows = fillMissingMonths(
+      aggregateMonthlyFlows(transactions),
+      monthDates.map((month) => month.toISOString()),
+    );
+    const labels = monthDates.map((month) => localizedMonthAndYear(month));
+    const { inflows, outflows } = flows;
+
     let startIndex = labels.findIndex((label) => label === localizedMonthAndYear(fromDate));
     startIndex = startIndex === -1 ? 0 : startIndex;
     let endIndex = labels.findIndex((label) => label === localizedMonthAndYear(toDate));
@@ -264,15 +202,13 @@ export class InflowOutflowComponent extends React.Component<
     const filteredLabels = labels.slice(startIndex, endIndex);
     const filteredOutflows = outflows.slice(startIndex, endIndex);
     const filteredInflows = inflows.slice(startIndex, endIndex);
-    const filteredDiffs = filteredOutflows.map((outflow, idx) => filteredInflows[idx] + outflow);
-    const filteredSavings = filteredOutflows.map((outflow, idx) => {
-      const inflow = filteredInflows[idx];
-      if (inflow >= Math.abs(outflow)) {
-        return 1 - Math.abs(outflow) / inflow;
-      }
-
-      return 0;
-    });
+    const filteredFlows = {
+      monthKeys: flows.monthKeys.slice(startIndex, endIndex),
+      inflows: filteredInflows,
+      outflows: filteredOutflows,
+    };
+    const filteredDiffs = calculateNets(filteredFlows);
+    const filteredSavings = calculateSavingsRates(filteredFlows);
 
     this.setState(
       {
