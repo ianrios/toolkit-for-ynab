@@ -51,20 +51,21 @@ export function aggregateMonthlyFlows(transactions: YNABTransaction[]): MonthlyF
 }
 
 /**
- * Expand the series so every month in `allMonthKeys` is present, in that order, carrying
- * the previous month's values into months that have no transactions of their own.
+ * Expand the series so every month in `allMonthKeys` is present, in that order.
+ *
+ * A month with no transactions had no cash flow, so it is filled with zeroes. Running
+ * balance reports such as Net Worth carry the previous month forward instead, because a
+ * balance persists when nothing happens; a flow does not.
  */
 export function fillMissingMonths(flows: MonthlyFlows, allMonthKeys: string[]): MonthlyFlows {
   const filled = emptyFlows();
 
   allMonthKeys.forEach((monthKey) => {
     const index = flows.monthKeys.indexOf(monthKey);
-    const isMissing = index === -1;
-    const previous = filled.monthKeys.length - 1;
 
     filled.monthKeys.push(monthKey);
-    filled.inflows.push(isMissing ? filled.inflows[previous] || 0 : flows.inflows[index]);
-    filled.outflows.push(isMissing ? filled.outflows[previous] || 0 : flows.outflows[index]);
+    filled.inflows.push(index === -1 ? 0 : flows.inflows[index]);
+    filled.outflows.push(index === -1 ? 0 : flows.outflows[index]);
   });
 
   return filled;

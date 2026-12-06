@@ -122,15 +122,15 @@ describe('inflow-outflow aggregation utils', () => {
       expect(filled.monthKeys).toEqual([monthKey(2026, 1), monthKey(2026, 2), monthKey(2026, 3)]);
     });
 
-    it('carries the previous month forward into a month with no transactions', () => {
+    it('reports no flow for a month with no transactions', () => {
       const filled = fillMissingMonths(flows, [
         monthKey(2026, 1),
         monthKey(2026, 2),
         monthKey(2026, 3),
       ]);
 
-      expect(filled.inflows).toEqual([100, 100, 300]);
-      expect(filled.outflows).toEqual([-50, -50, -150]);
+      expect(filled.inflows).toEqual([100, 0, 300]);
+      expect(filled.outflows).toEqual([-50, 0, -150]);
     });
 
     it('uses zero when the first requested month has no transactions', () => {

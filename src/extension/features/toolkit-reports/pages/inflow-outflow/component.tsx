@@ -72,7 +72,7 @@ export class InflowOutflowComponent extends React.Component<
             />
           )}
         </div>
-        <div className="tk-highcharts-report-container" id="tk-net-worth-chart" />
+        <div className="tk-highcharts-report-container" id="tk-inflow-outflow-chart" />
       </div>
     );
   }
@@ -97,11 +97,15 @@ export class InflowOutflowComponent extends React.Component<
       },
     };
 
+    // Highcharts keeps the previous instance alive (and its listeners attached to the
+    // container) unless it is destroyed, so every re-render would leak one chart.
+    this.state.chart?.destroy();
+
     const chart = new Highcharts.Chart({
       credits: { enabled: false },
       chart: {
         backgroundColor: 'transparent',
-        renderTo: 'tk-net-worth-chart',
+        renderTo: 'tk-inflow-outflow-chart',
       },
       legend: { enabled: false },
       title: { text: '' },
@@ -210,14 +214,19 @@ export class InflowOutflowComponent extends React.Component<
     const filteredDiffs = calculateNets(filteredFlows);
     const filteredSavings = calculateSavingsRates(filteredFlows);
 
+    // The legend opens on the last month in range. Index into the filtered series with the
+    // filtered length: the unfiltered lengths used before pointed past the end of these
+    // arrays whenever the date filter trimmed the range, blanking the legend.
+    const lastIndex = filteredLabels.length - 1;
+
     this.setState(
       {
         hoveredData: {
-          label: labels[inflows.length - 1] || '',
-          inflows: filteredInflows[inflows.length - 1] || 0,
-          outflows: filteredOutflows[outflows.length - 1] || 0,
-          diffs: filteredDiffs[outflows.length - 1] || 0,
-          savings: filteredSavings[outflows.length - 1] || 0,
+          label: filteredLabels[lastIndex] || '',
+          inflows: filteredInflows[lastIndex] || 0,
+          outflows: filteredOutflows[lastIndex] || 0,
+          diffs: filteredDiffs[lastIndex] || 0,
+          savings: filteredSavings[lastIndex] || 0,
         },
         reportData: {
           labels: filteredLabels,
